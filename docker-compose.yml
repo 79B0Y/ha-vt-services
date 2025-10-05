@@ -1,0 +1,54 @@
+# HA Virtual Devices - Docker Compose
+# This file only defines the HA Virtual Devices service.
+# It does not include any MQTT broker services.
+# You must provide connection details to an external MQTT broker.
+
+version: '3.8'
+
+services:
+  ha-virtual:
+    build: .
+    container_name: ha-virtual-devices
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # MQTT Configuration - Connect to external broker
+      MQTT_HOST: ${MQTT_HOST:-localhost}
+      MQTT_PORT: ${MQTT_PORT:-1883}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_TLS_ENABLED: ${MQTT_TLS_ENABLED:-false}
+      MQTT_DISCOVERY_PREFIX: ${MQTT_DISCOVERY_PREFIX:-homeassistant}
+
+      # Web Interface Configuration
+      WEB_HOST: ${WEB_HOST:-0.0.0.0}
+      WEB_PORT: ${WEB_PORT:-8000}
+
+      # Optional Authentication
+      WEB_AUTH_USERNAME: ${WEB_AUTH_USERNAME:-}
+      WEB_AUTH_PASSWORD: ${WEB_AUTH_PASSWORD:-}
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+    volumes:
+      # Mount config directory for persistence
+      - ha-virtual-config:/root/.ha-virtual
+
+      # For macOS screenshot functionality (if running on macOS)
+      # - /tmp:/tmp
+
+    # Note: Camera functionality requires macOS host system
+    # For Linux/other systems, disable camera entities in config
+
+    networks:
+      - ha-virtual-network
+
+volumes:
+  ha-virtual-config:
+    driver: local
+
+networks:
+  ha-virtual-network:
+    driver: bridge

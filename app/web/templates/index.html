@@ -1,0 +1,1405 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- Navigation Tabs -->
+<div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab('overview')">Overview</button>
+    <button class="nav-tab" onclick="switchTab('entities')">Entities</button>
+    <button class="nav-tab" onclick="switchTab('config')">Configuration</button>
+    <button class="nav-tab" onclick="switchTab('actions')">Actions</button>
+</div>
+
+<!-- Overview Tab -->
+<div id="overviewTab" class="tab-content active">
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-number" id="totalEntities">{{ entity_count }}</div>
+            <div class="stat-label">Total Entities</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number" id="activeEntities">{{ active_entities }}</div>
+            <div class="stat-label">Active Entities</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number" id="mqttStatus">{{ 'Online' if mqtt_connected else 'Offline' }}</div>
+            <div class="stat-label">MQTT Status</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number" id="simulationStatus">{{ 'On' if simulation_enabled else 'Off' }}</div>
+            <div class="stat-label">Simulation</div>
+        </div>
+    </div>
+
+    <div class="status-info">
+        <span class="status-indicator {{ 'status-online' if mqtt_connected else 'status-offline' }}"></span>
+        <div>
+            <strong>MQTT Connection:</strong>
+            {{ 'Connected to ' + mqtt_host if mqtt_connected else 'Disconnected' }}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Activity</h2>
+            <button class="btn btn-secondary btn-small" onclick="refreshOverview()">Refresh</button>
+        </div>
+        <div id="recentActivity">
+            <p>System started and ready to publish virtual device data to Home Assistant.</p>
+        </div>
+    </div>
+</div>
+
+<!-- Entities Tab -->
+<div id="entitiesTab" class="tab-content">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Virtual Entities</h2>
+            <div class="header-controls-new">
+                <div class="top-controls">
+                    <div class="view-and-actions">
+                        <div class="view-controls">
+                            <button class="btn btn-small" id="cardViewBtn" onclick="setViewMode('card')" title="Card View">
+                                <span>📋</span>
+                            </button>
+                            <button class="btn btn-small" id="listViewBtn" onclick="setViewMode('list')" title="List View">
+                                <span>📊</span>
+                            </button>
+                        </div>
+                        <div class="action-buttons">
+                            <button class="btn btn-primary" onclick="showModal('addEntityModal')">Add Entity</button>
+                            <button class="btn btn-success" onclick="showModal('batchAddEntityModal')">Batch Add</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="filters-row">
+                    <div class="filter-controls">
+                        <div class="filter-group">
+                            <label class="filter-label">Domain:</label>
+                            <select class="filter-select" id="domainFilter" onchange="applyFilters()">
+                                <option value="">All Domains</option>
+                                <option value="sensor">Sensor</option>
+                                <option value="binary_sensor">Binary Sensor</option>
+                                <option value="light">Light</option>
+                                <option value="switch">Switch</option>
+                                <option value="cover">Cover</option>
+                                <option value="climate">Climate</option>
+                                <option value="camera">Camera</option>
+                            </select>
+                        </div>
+                        <div class="filter-group" id="deviceClassFilterGroup">
+                            <label class="filter-label">Device Class:</label>
+                            <select class="filter-select" id="deviceClassFilter" onchange="applyFilters()">
+                                <option value="">All Classes</option>
+                                <!-- Sensor device classes -->
+                                <option value="temperature" data-domain="sensor">Temperature</option>
+                                <option value="humidity" data-domain="sensor">Humidity</option>
+                                <option value="pressure" data-domain="sensor">Pressure</option>
+                                <option value="co2" data-domain="sensor">CO2</option>
+                                <option value="pm25" data-domain="sensor">PM2.5</option>
+                                <option value="voc" data-domain="sensor">VOC</option>
+                                <option value="power" data-domain="sensor">Power</option>
+                                <option value="energy" data-domain="sensor">Energy</option>
+                                <!-- Binary sensor device classes -->
+                                <option value="motion" data-domain="binary_sensor">Motion</option>
+                                <option value="door" data-domain="binary_sensor">Door</option>
+                                <option value="window" data-domain="binary_sensor">Window</option>
+                                <option value="occupancy" data-domain="binary_sensor">Occupancy</option>
+                                <option value="presence" data-domain="binary_sensor">Presence</option>
+                                <option value="moisture" data-domain="binary_sensor">Moisture</option>
+                                <option value="smoke" data-domain="binary_sensor">Smoke</option>
+                                <option value="gas" data-domain="binary_sensor">Gas</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field-selector" id="fieldSelector" style="display: none;">
+                        <label class="form-label">Show Fields:</label>
+                        <div class="field-checkboxes">
+                            <label><input type="checkbox" id="field_entity_id" checked> ID</label>
+                            <label><input type="checkbox" id="field_name" checked> Name</label>
+                            <label><input type="checkbox" id="field_domain" checked> Domain</label>
+                            <label><input type="checkbox" id="field_state" checked> State</label>
+                            <label><input type="checkbox" id="field_attributes"> Attributes</label>
+                            <label><input type="checkbox" id="field_device_class"> Device Class</label>
+                            <label><input type="checkbox" id="field_last_updated"> Last Updated</label>
+                            <label><input type="checkbox" id="field_supported_features"> Features</label>
+                            <label><input type="checkbox" id="field_actions" checked> Actions</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="entitiesGrid" class="entities-grid">
+            <!-- Card view entities will be loaded here -->
+        </div>
+
+        <div id="entitiesList" class="entities-list" style="display: none;">
+            <table class="entities-table">
+                <thead id="listTableHead">
+                    <!-- Table headers will be generated dynamically -->
+                </thead>
+                <tbody id="listTableBody">
+                    <!-- Table rows will be generated dynamically -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Configuration Tab -->
+<div id="configTab" class="tab-content">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">System Configuration</h2>
+            <button class="btn btn-success" onclick="saveConfiguration()">Save Configuration</button>
+        </div>
+
+        <form id="configForm">
+            <div class="config-section">
+                <h3>MQTT Settings</h3>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Host:</label>
+                        <input type="text" class="form-input" id="mqttHost" value="{{ config.mqtt.host }}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Port:</label>
+                        <input type="number" class="form-input" id="mqttPort" value="{{ config.mqtt.port }}">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Username:</label>
+                        <input type="text" class="form-input" id="mqttUsername" value="{{ config.mqtt.username or '' }}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Password:</label>
+                        <input type="password" class="form-input" id="mqttPassword" value="{{ config.mqtt.password or '' }}">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Discovery Prefix:</label>
+                        <input type="text" class="form-input" id="discoveryPrefix" value="{{ config.mqtt.discovery_prefix }}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">
+                            <input type="checkbox" id="tlsEnabled" {{ 'checked' if config.mqtt.tls_enabled }}>
+                            Enable TLS
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="config-section">
+                <h3>Camera Settings</h3>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">
+                            <input type="checkbox" id="cameraEnabled" {{ 'checked' if config.camera.enabled }}>
+                            Enable Camera
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Screenshot Interval (seconds):</label>
+                        <input type="number" class="form-input" id="cameraInterval" value="{{ config.camera.interval_seconds }}">
+                    </div>
+                </div>
+            </div>
+
+            <div class="config-section">
+                <h3>Web Interface</h3>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Host:</label>
+                        <input type="text" class="form-input" id="webHost" value="{{ config.web.host }}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Port:</label>
+                        <input type="number" class="form-input" id="webPort" value="{{ config.web.port }}">
+                    </div>
+                </div>
+            </div>
+
+            <div class="config-section">
+                <h3>Home Assistant API</h3>
+                <div class="form-group">
+                    <label class="form-label">
+                        <input type="checkbox" id="haEnabled" {{ 'checked' if config.homeassistant.enabled }}>
+                        Enable HA API Integration
+                    </label>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Home Assistant URL:</label>
+                        <input type="text" class="form-input" id="haUrl" value="{{ config.homeassistant.url }}" placeholder="http://localhost:8123">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Long-lived Access Token:</label>
+                        <input type="password" class="form-input" id="haToken" value="{{ config.homeassistant.token or '' }}" placeholder="eyJhbGciOi...">
+                        <small style="color: var(--text-secondary);">Get from: Settings → Security → Long-lived access tokens</small>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Actions Tab -->
+<div id="actionsTab" class="tab-content">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">System Actions</h2>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <h3>Simulation Control</h3>
+                <button class="btn btn-success" onclick="toggleSimulation(true)">Start Simulation</button>
+                <button class="btn btn-warning" onclick="toggleSimulation(false)">Stop Simulation</button>
+            </div>
+            <div class="form-group">
+                <h3>Discovery Management</h3>
+                <button class="btn btn-primary" onclick="republishDiscovery()">Republish All Discovery</button>
+                <button class="btn btn-secondary" onclick="publishStates()">Publish All States</button>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <h3>System Information</h3>
+            <button class="btn btn-secondary" onclick="checkHealth()">Health Check</button>
+            <button class="btn btn-secondary" onclick="testCameraPermissions()">Test Camera Permissions</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Entity Modal -->
+<div id="addEntityModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 class="modal-title">Add New Entity</h3>
+            <button class="close" onclick="hideModal('addEntityModal')">&times;</button>
+        </div>
+
+        <form id="addEntityForm">
+            <div class="form-group">
+                <label class="form-label">Entity Type:</label>
+                <select class="form-select" id="entityDomain" onchange="updateEntityForm()">
+                    <option value="sensor">Sensor</option>
+                    <option value="binary_sensor">Binary Sensor</option>
+                    <option value="light">Light</option>
+                    <option value="switch">Switch</option>
+                    <option value="cover">Cover</option>
+                    <option value="climate">Climate</option>
+                    <option value="camera">Camera</option>
+                </select>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">Entity ID:</label>
+                    <input type="text" class="form-input" id="entityId" placeholder="e.g., temp_1">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Name:</label>
+                    <input type="text" class="form-input" id="entityName" placeholder="e.g., Virtual Temperature 1">
+                </div>
+            </div>
+
+            <div id="deviceClassGroup" class="form-group">
+                <label class="form-label">Device Class:</label>
+                <select class="form-select" id="deviceClass">
+                    <!-- Sensor device classes -->
+                    <option value="temperature" data-domain="sensor">Temperature</option>
+                    <option value="humidity" data-domain="sensor">Humidity</option>
+                    <option value="pressure" data-domain="sensor">Pressure</option>
+                    <option value="co2" data-domain="sensor">CO2</option>
+                    <option value="pm25" data-domain="sensor">PM2.5</option>
+                    <option value="voc" data-domain="sensor">VOC</option>
+                    <option value="power" data-domain="sensor">Power</option>
+                    <option value="energy" data-domain="sensor">Energy</option>
+                    <!-- Binary sensor device classes -->
+                    <option value="motion" data-domain="binary_sensor">Motion</option>
+                    <option value="door" data-domain="binary_sensor">Door</option>
+                    <option value="window" data-domain="binary_sensor">Window</option>
+                    <option value="occupancy" data-domain="binary_sensor">Occupancy</option>
+                    <option value="presence" data-domain="binary_sensor">Presence</option>
+                    <option value="moisture" data-domain="binary_sensor">Moisture</option>
+                    <option value="smoke" data-domain="binary_sensor">Smoke</option>
+                    <option value="gas" data-domain="binary_sensor">Gas</option>
+                </select>
+            </div>
+
+            <!-- Simulator Settings for Sensor/Binary Sensor -->
+            <div id="sensorSimulatorGroup" style="display: none;">
+                <h4>Simulator Settings</h4>
+                <div class="form-row-three">
+                    <div class="form-group">
+                        <label class="form-label">Type:</label>
+                        <select class="form-select" id="simulatorType">
+                            <option value="random_walk">Random Walk</option>
+                            <option value="sine">Sine Wave</option>
+                            <option value="gaussian">Gaussian Noise</option>
+                            <option value="constant">Constant</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Min Value:</label>
+                        <input type="number" class="form-input" id="minValue" step="0.1" value="0">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Max Value:</label>
+                        <input type="number" class="form-input" id="maxValue" step="0.1" value="100">
+                    </div>
+                </div>
+                <div class="form-row-three">
+                    <div class="form-group">
+                        <label class="form-label">Update Interval (s):</label>
+                        <input type="number" class="form-input" id="updateInterval" value="30">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Step Size:</label>
+                        <input type="number" class="form-input" id="stepSize" step="0.1" value="1">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Frequency/Noise:</label>
+                        <input type="number" class="form-input" id="frequency" step="0.01" value="0.1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Camera Settings -->
+            <div id="cameraSettingsGroup" style="display: none;">
+                <h4>Camera Settings</h4>
+                <div class="form-group">
+                    <label class="form-label">Camera Source:</label>
+                    <select class="form-select" id="cameraSource" onchange="updateCameraSourceOptions()">
+                        <option value="screenshot">Screenshot (Desktop)</option>
+                        <option value="webcam">Webcam</option>
+                    </select>
+                    <small style="color: #666;">Choose between desktop screenshot or webcam capture</small>
+                </div>
+                <div id="screenshotOptions" style="margin-top: 15px;">
+                    <div class="form-group">
+                        <label class="form-label">Display ID:</label>
+                        <input type="number" class="form-input" id="displayId" value="1" min="1">
+                        <small style="color: #666;">macOS display number (1 for main display)</small>
+                    </div>
+                </div>
+                <div id="webcamOptions" style="display: none; margin-top: 15px;">
+                    <div class="form-group">
+                        <label class="form-label">Webcam Index:</label>
+                        <input type="number" class="form-input" id="webcamIndex" value="0" min="0">
+                        <small style="color: #666;">Webcam device index (0 for default)</small>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 15px;">
+                    <label class="form-label">Capture Interval (seconds):</label>
+                    <input type="number" class="form-input" id="cameraInterval" value="30" min="5">
+                    <small style="color: #666;">How often to capture images</small>
+                </div>
+            </div>
+
+            <!-- Auto Change Settings for Actuator Devices (Light, Switch, Cover, Climate) -->
+            <div id="actuatorAutoChangeGroup" style="display: none;">
+                <h4>Auto State Change Settings</h4>
+                <div class="form-group">
+                    <label style="display: flex; align-items: center; gap: 10px;">
+                        <input type="checkbox" id="enableAutoChange" onchange="toggleAutoChangeOptions()">
+                        <span>Enable Random State Changes</span>
+                    </label>
+                    <small style="display: block; color: #666; margin-top: 5px; margin-left: 28px;">
+                        Automatically simulate state changes (on/off, brightness, color, temperature, etc.)
+                    </small>
+                </div>
+                <div id="autoChangeOptions" style="display: none; margin-top: 15px;">
+                    <div class="form-row-two">
+                        <div class="form-group">
+                            <label class="form-label">Change Interval (s):</label>
+                            <input type="number" class="form-input" id="autoChangeInterval" value="60" min="5">
+                            <small style="color: #666;">How often to change state</small>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Change Probability (%):</label>
+                            <input type="number" class="form-input" id="autoChangeProbability" value="70" min="0" max="100">
+                            <small style="color: #666;">Chance of state change on each interval</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 20px;">
+                <button type="button" class="btn btn-primary" onclick="addEntity()">Add Entity</button>
+                <button type="button" class="btn btn-secondary" onclick="hideModal('addEntityModal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Batch Add Entity Modal -->
+<div id="batchAddEntityModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 class="modal-title">Batch Add Entities</h3>
+            <button class="close" onclick="hideModal('batchAddEntityModal')">&times;</button>
+        </div>
+
+        <form id="batchAddEntityForm">
+            <div class="form-group">
+                <label class="form-label">Entity Type:</label>
+                <select class="form-select" id="batchEntityDomain" onchange="updateBatchEntityForm()">
+                    <option value="sensor">Sensor</option>
+                    <option value="binary_sensor">Binary Sensor</option>
+                    <option value="light">Light</option>
+                    <option value="switch">Switch</option>
+                    <option value="cover">Cover</option>
+                    <option value="climate">Climate</option>
+                </select>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">Number of Entities:</label>
+                    <input type="number" class="form-input" id="batchCount" min="1" max="100" value="5" placeholder="Number to create">
+                </div>
+                <div id="batchDeviceClassGroup" class="form-group">
+                    <label class="form-label">Device Class:</label>
+                    <select class="form-select" id="batchDeviceClass">
+                        <!-- Sensor device classes -->
+                        <option value="temperature" data-domain="sensor">Temperature</option>
+                        <option value="humidity" data-domain="sensor">Humidity</option>
+                        <option value="pressure" data-domain="sensor">Pressure</option>
+                        <option value="co2" data-domain="sensor">CO2</option>
+                        <option value="pm25" data-domain="sensor">PM2.5</option>
+                        <option value="voc" data-domain="sensor">VOC</option>
+                        <option value="power" data-domain="sensor">Power</option>
+                        <option value="energy" data-domain="sensor">Energy</option>
+                        <!-- Binary sensor device classes -->
+                        <option value="motion" data-domain="binary_sensor">Motion</option>
+                        <option value="door" data-domain="binary_sensor">Door</option>
+                        <option value="window" data-domain="binary_sensor">Window</option>
+                        <option value="occupancy" data-domain="binary_sensor">Occupancy</option>
+                        <option value="presence" data-domain="binary_sensor">Presence</option>
+                        <option value="moisture" data-domain="binary_sensor">Moisture</option>
+                        <option value="smoke" data-domain="binary_sensor">Smoke</option>
+                        <option value="gas" data-domain="binary_sensor">Gas</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">Base Entity ID:</label>
+                    <input type="text" class="form-input" id="batchBaseId" placeholder="e.g., temp_sensor_001">
+                    <small>IDs will be: temp_sensor_001, temp_sensor_002, etc.</small>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Base Name:</label>
+                    <input type="text" class="form-input" id="batchBaseName" placeholder="e.g., Temperature Sensor">
+                    <small>Names will be: "Temperature Sensor 1", "Temperature Sensor 2", etc.</small>
+                </div>
+            </div>
+
+            <!-- Simulator Settings for Sensor/Binary Sensor -->
+            <div id="batchSensorSimulatorGroup" style="display: none;">
+                <h4>Value Configuration</h4>
+                <div class="form-group">
+                    <label class="form-label">Value Type:</label>
+                    <select class="form-select" id="batchValueType" onchange="updateBatchValueType()">
+                        <option value="random">Random Values</option>
+                        <option value="fixed">Fixed Value</option>
+                    </select>
+                </div>
+
+                <div id="batchRandomConfig">
+                    <div class="form-row-three">
+                        <div class="form-group">
+                            <label class="form-label">Simulator Type:</label>
+                            <select class="form-select" id="batchSimulatorType">
+                                <option value="random_walk">Random Walk</option>
+                                <option value="sine">Sine Wave</option>
+                                <option value="gaussian">Gaussian Noise</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Min Value:</label>
+                            <input type="number" class="form-input" id="batchMinValue" step="0.1" value="0">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Max Value:</label>
+                            <input type="number" class="form-input" id="batchMaxValue" step="0.1" value="100">
+                        </div>
+                    </div>
+                    <div class="form-row-three">
+                        <div class="form-group">
+                            <label class="form-label">Update Interval (s):</label>
+                            <input type="number" class="form-input" id="batchUpdateInterval" value="30">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Step Size:</label>
+                            <input type="number" class="form-input" id="batchStepSize" step="0.1" value="1">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Frequency/Noise:</label>
+                            <input type="number" class="form-input" id="batchFrequency" step="0.01" value="0.1">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="batchFixedConfig" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label">Fixed Value:</label>
+                        <input type="number" class="form-input" id="batchFixedValue" step="0.1" value="25">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Auto Change Settings for Actuator Devices -->
+            <div id="batchActuatorAutoChangeGroup" style="display: none;">
+                <h4>Auto State Change Settings</h4>
+                <div class="form-group">
+                    <label style="display: flex; align-items: center; gap: 10px;">
+                        <input type="checkbox" id="batchEnableAutoChange" onchange="toggleBatchAutoChangeOptions()">
+                        <span>Enable Random State Changes</span>
+                    </label>
+                    <small style="display: block; color: #666; margin-top: 5px; margin-left: 28px;">
+                        All entities will automatically simulate state changes
+                    </small>
+                </div>
+                <div id="batchAutoChangeOptions" style="display: none; margin-top: 15px;">
+                    <div class="form-row-two">
+                        <div class="form-group">
+                            <label class="form-label">Change Interval (s):</label>
+                            <input type="number" class="form-input" id="batchAutoChangeInterval" value="60" min="5">
+                            <small style="color: #666;">How often to change state</small>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Change Probability (%):</label>
+                            <input type="number" class="form-input" id="batchAutoChangeProbability" value="70" min="0" max="100">
+                            <small style="color: #666;">Chance of state change on each interval</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 20px;">
+                <button type="button" class="btn btn-success" onclick="batchAddEntities()">Create Entities</button>
+                <button type="button" class="btn btn-secondary" onclick="hideModal('batchAddEntityModal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+// Global state for view mode and filters
+let currentViewMode = 'card';
+let allEntities = [];
+let filteredEntities = [];
+
+// Load entities on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadEntities();
+    updateEntityForm();
+    setViewMode('card'); // Default to card view
+    updateDeviceClassFilter(); // Initialize device class filter visibility
+
+    // Add event listeners for field checkboxes
+    document.querySelectorAll('.field-checkboxes input[type="checkbox"]').forEach(checkbox => {
+        checkbox.addEventListener('change', function() {
+            if (currentViewMode === 'list') {
+                renderListView();
+            }
+        });
+    });
+});
+
+async function loadEntities() {
+    try {
+        const response = await apiCall('/api/entities');
+        allEntities = response.entities || [];
+        
+        // Try to get real-time states from HA if configured
+        try {
+            const haStatesResponse = await apiCall('/api/entities/ha-states');
+            if (haStatesResponse && haStatesResponse.states) {
+                // Merge HA states into allEntities
+                allEntities = allEntities.map(entity => {
+                    const haState = haStatesResponse.states[entity.entity_id];
+                    if (haState) {
+                        return {
+                            ...entity,
+                            state: haState.state,
+                            attributes: { ...entity.attributes, ...haState.attributes },
+                            last_updated: haState.last_updated || entity.last_updated
+                        };
+                    }
+                    return entity;
+                });
+            }
+        } catch (haError) {
+            console.log('HA API not available or not configured:', haError.message);
+            // Continue with local entity data
+        }
+        
+        applyFilters();
+    } catch (error) {
+        showAlert('Failed to load entities: ' + error.message, 'error');
+    }
+}
+
+function applyFilters() {
+    const domainFilter = document.getElementById('domainFilter').value;
+    const deviceClassSelect = document.getElementById('deviceClassFilter');
+    
+    // CRITICAL: For non-sensor domains, force clear device class BEFORE anything else
+    if (domainFilter !== 'sensor' && domainFilter !== 'binary_sensor' && domainFilter !== '') {
+        deviceClassSelect.selectedIndex = 0;
+        deviceClassSelect.value = '';
+    }
+    
+    // Update device class filter visibility
+    updateDeviceClassFilter();
+    
+    // Get device class filter value AFTER updating
+    const deviceClassFilter = deviceClassSelect.value;
+
+    filteredEntities = allEntities.filter(entity => {
+        let matchesDomain = !domainFilter || entity.domain === domainFilter;
+        
+        // Only apply device class filter for sensor/binary_sensor domains
+        let matchesDeviceClass = true;
+        if (deviceClassFilter && deviceClassFilter !== '') {
+            if (domainFilter === 'sensor' || domainFilter === 'binary_sensor' || domainFilter === '') {
+                matchesDeviceClass = entity.device_class === deviceClassFilter;
+            }
+        }
+
+        return matchesDomain && matchesDeviceClass;
+    });
+
+    if (currentViewMode === 'card') {
+        renderCardView();
+    } else {
+        renderListView();
+    }
+}
+
+function updateDeviceClassFilter() {
+    const domainFilter = document.getElementById('domainFilter').value;
+    const deviceClassFilterGroup = document.getElementById('deviceClassFilterGroup');
+    const deviceClassSelect = document.getElementById('deviceClassFilter');
+    
+    // Only show device class filter for sensor and binary_sensor
+    if (domainFilter === 'sensor' || domainFilter === 'binary_sensor') {
+        deviceClassFilterGroup.style.display = 'flex';
+        
+        // Check if current selection is valid for new domain, clear FIRST if not
+        const currentOption = deviceClassSelect.options[deviceClassSelect.selectedIndex];
+        const currentDomain = currentOption.getAttribute('data-domain');
+        if (currentDomain && currentDomain !== domainFilter) {
+            deviceClassSelect.value = '';
+        }
+        
+        // Then filter device class options based on domain
+        const options = deviceClassSelect.querySelectorAll('option');
+        options.forEach(option => {
+            const optionDomain = option.getAttribute('data-domain');
+            if (!optionDomain || optionDomain === domainFilter) {
+                option.style.display = 'block';
+                option.disabled = false;
+            } else {
+                option.style.display = 'none';
+                option.disabled = true;
+            }
+        });
+    } else if (domainFilter === '') {
+        // Show all device classes when no domain filter
+        deviceClassFilterGroup.style.display = 'flex';
+        deviceClassSelect.value = ''; // Clear when showing all
+        const options = deviceClassSelect.querySelectorAll('option');
+        options.forEach(option => {
+            option.style.display = 'block';
+            option.disabled = false;
+        });
+    } else {
+        // Clear value BEFORE hiding for other domains (light, switch, etc)
+        deviceClassSelect.selectedIndex = 0; // Reset to first option (All Classes)
+        deviceClassSelect.value = ''; // Clear device class filter
+        deviceClassFilterGroup.style.display = 'none';
+    }
+}
+
+function renderCardView() {
+    const entitiesGrid = document.getElementById('entitiesGrid');
+
+    if (filteredEntities.length > 0) {
+        entitiesGrid.innerHTML = filteredEntities.map(entity => createEntityCard(entity)).join('');
+    } else if (allEntities.length === 0) {
+        entitiesGrid.innerHTML = '<p>No entities configured. Add some entities to get started!</p>';
+    } else {
+        entitiesGrid.innerHTML = '<p>No entities match the current filters.</p>';
+    }
+}
+
+function renderListView() {
+    const entitiesList = document.getElementById('entitiesList');
+    
+    // Always get fresh references to table elements
+    let tableHead = document.getElementById('listTableHead');
+    let tableBody = document.getElementById('listTableBody');
+
+    if (filteredEntities.length === 0) {
+        if (allEntities.length === 0) {
+            entitiesList.innerHTML = '<p>No entities configured. Add some entities to get started!</p>';
+        } else {
+            entitiesList.innerHTML = '<p>No entities match the current filters.</p>';
+        }
+        return;
+    }
+
+    // If table doesn't exist, recreate it
+    if (!tableHead || !tableBody) {
+        entitiesList.innerHTML = `
+            <table class="entities-table">
+                <thead id="listTableHead"></thead>
+                <tbody id="listTableBody"></tbody>
+            </table>
+        `;
+        tableHead = document.getElementById('listTableHead');
+        tableBody = document.getElementById('listTableBody');
+    }
+
+    // Get selected fields
+    const selectedFields = getSelectedFields();
+
+    // Generate table header
+    tableHead.innerHTML = `
+        <tr>
+            ${selectedFields.map(field => `<th>${getFieldDisplayName(field)}</th>`).join('')}
+        </tr>
+    `;
+
+    // Generate table rows
+    tableBody.innerHTML = filteredEntities.map(entity => createEntityRow(entity, selectedFields)).join('');
+}
+
+function getSelectedFields() {
+    const fields = [];
+    document.querySelectorAll('.field-checkboxes input[type="checkbox"]:checked').forEach(checkbox => {
+        fields.push(checkbox.id.replace('field_', ''));
+    });
+    return fields;
+}
+
+function getFieldDisplayName(field) {
+    const displayNames = {
+        'entity_id': 'ID',
+        'name': 'Name',
+        'domain': 'Domain',
+        'state': 'State',
+        'attributes': 'Attributes',
+        'device_class': 'Device Class',
+        'last_updated': 'Last Updated',
+        'supported_features': 'Features',
+        'actions': 'Actions'
+    };
+    return displayNames[field] || field;
+}
+
+function createEntityRow(entity, fields) {
+    const cells = fields.map(field => {
+        switch (field) {
+            case 'entity_id':
+                return `<td><code>${entity.entity_id}</code></td>`;
+            case 'name':
+                return `<td>${entity.name}</td>`;
+            case 'domain':
+                return `<td><span class="domain-badge">${entity.domain}</span></td>`;
+            case 'state':
+                const stateClass = getStateClass(entity.state, entity.domain);
+                return `<td><span class="entity-state ${stateClass}">${entity.state}</span></td>`;
+            case 'attributes':
+                return `<td><div class="attributes-cell">${formatAttributes(entity.attributes)}</div></td>`;
+            case 'device_class':
+                return `<td>${entity.device_class || '-'}</td>`;
+            case 'last_updated':
+                return `<td><small>${new Date(entity.last_updated).toLocaleString()}</small></td>`;
+            case 'supported_features':
+                return `<td>${entity.supported_features || 0}</td>`;
+            case 'actions':
+                return `<td>
+                    <div class="action-buttons-list">
+                        <button class="btn btn-danger btn-small" onclick="removeEntity('${entity.entity_id}')">Remove</button>
+                        <button class="btn btn-secondary btn-small" onclick="refreshEntity('${entity.entity_id}')">Refresh</button>
+                    </div>
+                </td>`;
+            default:
+                return `<td>-</td>`;
+        }
+    }).join('');
+
+    return `<tr>${cells}</tr>`;
+}
+
+function formatAttributes(attributes) {
+    if (!attributes || Object.keys(attributes).length === 0) {
+        return '<span class="no-attributes">-</span>';
+    }
+
+    // Show all attributes in a compact format
+    const attrStrings = [];
+
+    for (const [key, value] of Object.entries(attributes)) {
+        if (value !== null && value !== undefined) {
+            // Format special cases
+            if (key === 'brightness' && typeof value === 'number') {
+                const brightnessPercent = Math.round((value / 255) * 100);
+                attrStrings.push(`${key}: ${value} (${brightnessPercent}%)`);
+            } else if (key === 'temperature' || key === 'current_temperature') {
+                attrStrings.push(`${key}: ${value}°`);
+            } else if (key === 'current_position') {
+                attrStrings.push(`${key}: ${value}%`);
+            } else if (typeof value === 'string' && value.length > 20) {
+                // Truncate long strings
+                attrStrings.push(`${key}: ${value.substring(0, 20)}...`);
+            } else {
+                attrStrings.push(`${key}: ${value}`);
+            }
+        }
+    }
+
+    if (attrStrings.length === 0) {
+        return '<span class="no-attributes">-</span>';
+    }
+
+    return `<div class="all-attributes">${attrStrings.join('<br>')}</div>`;
+}
+
+function getStateClass(state, domain) {
+    if (domain === 'sensor') return 'state-sensor';
+    if (state === 'on' || state === 'ON') return 'state-on';
+    if (state === 'off' || state === 'OFF') return 'state-off';
+    return 'state-sensor';
+}
+
+function setViewMode(mode) {
+    currentViewMode = mode;
+
+    const entitiesGrid = document.getElementById('entitiesGrid');
+    const entitiesList = document.getElementById('entitiesList');
+    const fieldSelector = document.getElementById('fieldSelector');
+    const cardViewBtn = document.getElementById('cardViewBtn');
+    const listViewBtn = document.getElementById('listViewBtn');
+
+    // Update button states
+    cardViewBtn.classList.remove('active');
+    listViewBtn.classList.remove('active');
+
+    if (mode === 'card') {
+        cardViewBtn.classList.add('active');
+        entitiesGrid.style.display = 'grid';
+        entitiesList.style.display = 'none';
+        fieldSelector.style.display = 'none';
+        renderCardView();
+    } else {
+        listViewBtn.classList.add('active');
+        entitiesGrid.style.display = 'none';
+        entitiesList.style.display = 'block';
+        fieldSelector.style.display = 'flex';
+        renderListView();
+    }
+}
+
+function createEntityCard(entity) {
+    // Create entity state JSON in HA format
+    const entityState = {
+        entity_id: entity.entity_id,
+        state: entity.state,
+        attributes: entity.attributes || {},
+        last_changed: entity.last_updated,
+        last_updated: entity.last_updated
+    };
+
+    // Create service data display
+    let servicesDisplay = '';
+    if (entity.available_services && entity.available_services.length > 0) {
+        servicesDisplay = `
+            <div class="service-info">
+                <h4>Available Services:</h4>
+                <div class="services-list">
+                    ${entity.available_services.map(service => `
+                        <div class="service-item">
+                            <strong>${entity.domain}.${service.service}</strong>
+                            <pre class="service-data">${JSON.stringify(service.service_data, null, 2)}</pre>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="entity-card">
+            <div class="entity-header">
+                <span class="entity-name">${entity.name}</span>
+                <span class="entity-domain">${entity.domain}</span>
+            </div>
+            <div class="entity-info">
+                Entity ID: ${entity.entity_id}<br>
+                ${entity.device_class ? 'Device Class: ' + entity.device_class + '<br>' : ''}
+                Supported Features: ${entity.supported_features || 0}<br>
+                Last Updated: ${new Date(entity.last_updated).toLocaleString()}
+            </div>
+
+            <div class="entity-state-section">
+                <h4>Current State:</h4>
+                <pre class="state-json">${JSON.stringify(entityState, null, 2)}</pre>
+            </div>
+
+            ${servicesDisplay}
+
+            <div class="entity-actions">
+                <button class="btn btn-danger btn-small" onclick="removeEntity('${entity.entity_id}')">Remove</button>
+                <button class="btn btn-secondary btn-small" onclick="refreshEntity('${entity.entity_id}')">Refresh</button>
+            </div>
+        </div>
+    `;
+}
+
+async function addEntity() {
+    showLoading();
+    try {
+        const domain = document.getElementById('entityDomain').value;
+        const entityId = document.getElementById('entityId').value.trim();
+        const entityName = document.getElementById('entityName').value.trim();
+        
+        // 验证必填字段
+        if (!entityId || !entityName) {
+            showAlert('Entity ID and Name are required!', 'error');
+            hideLoading();
+            return;
+        }
+        
+        const entityData = {
+            id: entityId,
+            name: entityName,
+            domain: domain,
+            enabled: true
+        };
+
+        // Include device_class for sensor and binary_sensor entities
+        if (domain === 'sensor' || domain === 'binary_sensor') {
+            entityData.device_class = document.getElementById('deviceClass').value;
+        }
+
+        // Only include simulator for sensor, binary_sensor and climate entities
+        if (domain === 'sensor' || domain === 'binary_sensor' || domain === 'climate') {
+            entityData.simulator = {
+                type: document.getElementById('simulatorType').value,
+                min_value: parseFloat(document.getElementById('minValue').value),
+                max_value: parseFloat(document.getElementById('maxValue').value),
+                update_interval: parseInt(document.getElementById('updateInterval').value),
+                step_size: parseFloat(document.getElementById('stepSize').value),
+                frequency: parseFloat(document.getElementById('frequency').value),
+                noise_std: parseFloat(document.getElementById('frequency').value)
+            };
+        }
+
+        // Include camera_source for camera entities
+        if (domain === 'camera') {
+            entityData.camera_source = document.getElementById('cameraSource').value;
+        }
+
+        // Include auto_change for actuator devices (light, switch, cover, climate)
+        if (domain === 'light' || domain === 'switch' || domain === 'cover' || domain === 'climate') {
+            const enableAutoChange = document.getElementById('enableAutoChange').checked;
+            if (enableAutoChange) {
+                entityData.auto_change = {
+                    enabled: true,
+                    interval: parseInt(document.getElementById('autoChangeInterval').value),
+                    probability: parseInt(document.getElementById('autoChangeProbability').value)
+                };
+            }
+        }
+
+        await apiCall('/api/entities', 'POST', entityData);
+        hideModal('addEntityModal');
+        document.getElementById('addEntityForm').reset();
+        document.getElementById('enableAutoChange').checked = false;
+        toggleAutoChangeOptions();
+        await loadEntities();
+        showAlert('Entity added successfully!');
+    } catch (error) {
+        showAlert('Failed to add entity: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function removeEntity(entityId) {
+    if (!confirm(`Are you sure you want to remove entity "${entityId}"?`)) {
+        return;
+    }
+
+    showLoading();
+    try {
+        await apiCall(`/api/entities/${entityId}`, 'DELETE');
+        await loadEntities();
+        showAlert('Entity removed successfully!');
+    } catch (error) {
+        showAlert('Failed to remove entity: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function refreshEntity(entityId) {
+    try {
+        await apiCall(`/api/entities/${entityId}/refresh`, 'POST');
+        
+        // Reload entities to get updated states from HA
+        await loadEntities();
+        
+        showAlert('Entity refreshed!');
+    } catch (error) {
+        showAlert('Failed to refresh entity: ' + error.message, 'error');
+    }
+}
+
+async function toggleSimulation(enabled) {
+    showLoading();
+    try {
+        await apiCall('/api/actions/toggle-simulation', 'POST', {enabled: enabled});
+        document.getElementById('simulationStatus').textContent = enabled ? 'On' : 'Off';
+        showAlert(`Simulation ${enabled ? 'started' : 'stopped'}!`);
+    } catch (error) {
+        showAlert('Failed to toggle simulation: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function republishDiscovery() {
+    showLoading();
+    try {
+        const response = await apiCall('/api/actions/republish-discovery', 'POST');
+        showAlert(`Republished discovery for ${response.count} entities!`);
+    } catch (error) {
+        showAlert('Failed to republish discovery: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function publishStates() {
+    showLoading();
+    try {
+        const response = await apiCall('/api/actions/publish-states', 'POST');
+        showAlert(`Published states for ${response.count} entities!`);
+    } catch (error) {
+        showAlert('Failed to publish states: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function saveConfiguration() {
+    showLoading();
+    try {
+        const configData = {
+            mqtt: {
+                host: document.getElementById('mqttHost').value,
+                port: parseInt(document.getElementById('mqttPort').value),
+                username: document.getElementById('mqttUsername').value || null,
+                password: document.getElementById('mqttPassword').value || null,
+                discovery_prefix: document.getElementById('discoveryPrefix').value,
+                tls_enabled: document.getElementById('tlsEnabled').checked
+            },
+            camera: {
+                enabled: document.getElementById('cameraEnabled').checked,
+                interval_seconds: parseInt(document.getElementById('cameraInterval').value)
+            },
+            web: {
+                host: document.getElementById('webHost').value,
+                port: parseInt(document.getElementById('webPort').value)
+            }
+        };
+
+        await apiCall('/api/config', 'POST', configData);
+        
+        // Save HA configuration separately
+        const haConfig = {
+            url: document.getElementById('haUrl').value,
+            token: document.getElementById('haToken').value || null,
+            enabled: document.getElementById('haEnabled').checked
+        };
+        
+        await apiCall('/api/config/homeassistant', 'POST', haConfig);
+        
+        showAlert('Configuration saved successfully!');
+    } catch (error) {
+        showAlert('Failed to save configuration: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+async function checkHealth() {
+    try {
+        const response = await apiCall('/api/healthz');
+        showAlert(`Health check: ${response.status}. MQTT: ${response.mqtt_connected ? 'Connected' : 'Disconnected'}`);
+    } catch (error) {
+        showAlert('Health check failed: ' + error.message, 'error');
+    }
+}
+
+async function testCameraPermissions() {
+    try {
+        const response = await apiCall('/api/camera/test-permissions');
+        showAlert(`Camera permissions: ${response.permissions_ok ? 'OK' : 'Not available'}`,
+                 response.permissions_ok ? 'success' : 'warning');
+    } catch (error) {
+        showAlert('Camera permission test failed: ' + error.message, 'error');
+    }
+}
+
+async function refreshOverview() {
+    try {
+        const response = await apiCall('/api/status');
+        document.getElementById('totalEntities').textContent = response.total_entities;
+        document.getElementById('activeEntities').textContent = response.active_entities;
+        document.getElementById('mqttStatus').textContent = response.mqtt_connected ? 'Online' : 'Offline';
+        document.getElementById('simulationStatus').textContent = response.simulation_enabled ? 'On' : 'Off';
+        showAlert('Overview refreshed!');
+    } catch (error) {
+        showAlert('Failed to refresh overview: ' + error.message, 'error');
+    }
+}
+
+// Batch entity creation functions
+async function batchAddEntities() {
+    showLoading();
+    try {
+        const domain = document.getElementById('batchEntityDomain').value;
+        const count = parseInt(document.getElementById('batchCount').value);
+        const baseId = document.getElementById('batchBaseId').value.trim();
+        const baseName = document.getElementById('batchBaseName').value.trim();
+        const valueType = document.getElementById('batchValueType').value;
+
+        if (!baseId || !baseName || count < 1) {
+            showAlert('Base ID, Base Name, and Count are required!', 'error');
+            hideLoading();
+            return;
+        }
+
+        const batchData = {
+            domain: domain,
+            count: count,
+            base_id: baseId,
+            base_name: baseName,
+            value_type: valueType
+        };
+
+        // Add device class for sensors and binary_sensors
+        if (domain === 'sensor' || domain === 'binary_sensor') {
+            batchData.device_class = document.getElementById('batchDeviceClass').value;
+        }
+
+        // Only add simulator configuration for sensor, binary_sensor and climate entities
+        if (domain === 'sensor' || domain === 'binary_sensor' || domain === 'climate') {
+            if (valueType === 'random') {
+                batchData.simulator = {
+                    type: document.getElementById('batchSimulatorType').value,
+                    min_value: parseFloat(document.getElementById('batchMinValue').value),
+                    max_value: parseFloat(document.getElementById('batchMaxValue').value),
+                    update_interval: parseInt(document.getElementById('batchUpdateInterval').value),
+                    step_size: parseFloat(document.getElementById('batchStepSize').value),
+                    frequency: parseFloat(document.getElementById('batchFrequency').value),
+                    noise_std: parseFloat(document.getElementById('batchFrequency').value)
+                };
+            } else {
+                batchData.simulator = {
+                    type: 'constant',
+                    value: parseFloat(document.getElementById('batchFixedValue').value),
+                    update_interval: 30
+                };
+            }
+        }
+
+        // Add auto_change configuration for actuator devices
+        if (domain === 'light' || domain === 'switch' || domain === 'cover') {
+            const enableAutoChange = document.getElementById('batchEnableAutoChange').checked;
+            if (enableAutoChange) {
+                batchData.auto_change = {
+                    enabled: true,
+                    interval: parseInt(document.getElementById('batchAutoChangeInterval').value),
+                    probability: parseInt(document.getElementById('batchAutoChangeProbability').value)
+                };
+            }
+        }
+
+        await apiCall('/api/entities/batch', 'POST', batchData);
+        hideModal('batchAddEntityModal');
+        document.getElementById('batchAddEntityForm').reset();
+        document.getElementById('batchEnableAutoChange').checked = false;
+        toggleBatchAutoChangeOptions();
+        await loadEntities();
+        showAlert(`Successfully created ${count} entities!`);
+    } catch (error) {
+        showAlert('Failed to create entities: ' + error.message, 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+function updateBatchEntityForm() {
+    const domain = document.getElementById('batchEntityDomain').value;
+    const deviceClassGroup = document.getElementById('batchDeviceClassGroup');
+    const deviceClassSelect = document.getElementById('batchDeviceClass');
+    const sensorSimulatorGroup = document.getElementById('batchSensorSimulatorGroup');
+    const actuatorAutoChangeGroup = document.getElementById('batchActuatorAutoChangeGroup');
+
+    const isSensor = (domain === 'sensor' || domain === 'binary_sensor');
+    const isActuator = (domain === 'light' || domain === 'switch' || domain === 'cover' || domain === 'climate');
+
+    // Show/hide device class based on domain
+    if (isSensor) {
+        deviceClassGroup.style.display = 'block';
+        
+        // Filter device class options based on domain
+        const options = deviceClassSelect.querySelectorAll('option');
+        options.forEach(option => {
+            const optionDomain = option.getAttribute('data-domain');
+            if (optionDomain === domain || !optionDomain) {
+                option.style.display = 'block';
+                option.disabled = false;
+            } else {
+                option.style.display = 'none';
+                option.disabled = true;
+            }
+        });
+        
+        // Select first visible option
+        const firstVisible = Array.from(options).find(opt => opt.getAttribute('data-domain') === domain);
+        if (firstVisible) {
+            deviceClassSelect.value = firstVisible.value;
+        }
+    } else {
+        deviceClassGroup.style.display = 'none';
+    }
+
+    // Show appropriate settings section
+    if (isSensor) {
+        sensorSimulatorGroup.style.display = 'block';
+        actuatorAutoChangeGroup.style.display = 'none';
+    } else if (isActuator) {
+        sensorSimulatorGroup.style.display = 'none';
+        actuatorAutoChangeGroup.style.display = 'block';
+    } else {
+        // Camera, Climate, etc.
+        sensorSimulatorGroup.style.display = 'none';
+        actuatorAutoChangeGroup.style.display = 'none';
+    }
+}
+
+function toggleBatchAutoChangeOptions() {
+    const enabled = document.getElementById('batchEnableAutoChange').checked;
+    const options = document.getElementById('batchAutoChangeOptions');
+    options.style.display = enabled ? 'block' : 'none';
+}
+
+function updateBatchValueType() {
+    const valueType = document.getElementById('batchValueType').value;
+    const randomConfig = document.getElementById('batchRandomConfig');
+    const fixedConfig = document.getElementById('batchFixedConfig');
+
+    if (valueType === 'random') {
+        randomConfig.style.display = 'block';
+        fixedConfig.style.display = 'none';
+    } else {
+        randomConfig.style.display = 'none';
+        fixedConfig.style.display = 'block';
+    }
+}
+
+function updateCameraSourceOptions() {
+    const cameraSource = document.getElementById('cameraSource').value;
+    const screenshotOptions = document.getElementById('screenshotOptions');
+    const webcamOptions = document.getElementById('webcamOptions');
+    
+    if (cameraSource === 'webcam') {
+        screenshotOptions.style.display = 'none';
+        webcamOptions.style.display = 'block';
+    } else {
+        screenshotOptions.style.display = 'block';
+        webcamOptions.style.display = 'none';
+    }
+}
+
+function updateEntityForm() {
+    const domain = document.getElementById('entityDomain').value;
+    const deviceClassGroup = document.getElementById('deviceClassGroup');
+    const deviceClassSelect = document.getElementById('deviceClass');
+    const sensorSimulatorGroup = document.getElementById('sensorSimulatorGroup');
+    const actuatorAutoChangeGroup = document.getElementById('actuatorAutoChangeGroup');
+    const cameraSettingsGroup = document.getElementById('cameraSettingsGroup');
+
+    const isSensor = (domain === 'sensor' || domain === 'binary_sensor');
+    const isActuator = (domain === 'light' || domain === 'switch' || domain === 'cover' || domain === 'climate');
+    const isCamera = (domain === 'camera');
+
+    // Show/hide device class based on domain
+    if (isSensor) {
+        deviceClassGroup.style.display = 'block';
+        
+        // Filter device class options based on domain
+        const options = deviceClassSelect.querySelectorAll('option');
+        options.forEach(option => {
+            const optionDomain = option.getAttribute('data-domain');
+            if (optionDomain === domain || !optionDomain) {
+                option.style.display = 'block';
+                option.disabled = false;
+            } else {
+                option.style.display = 'none';
+                option.disabled = true;
+            }
+        });
+        
+        // Select first visible option
+        const firstVisible = Array.from(options).find(opt => opt.getAttribute('data-domain') === domain);
+        if (firstVisible) {
+            deviceClassSelect.value = firstVisible.value;
+        }
+    } else {
+        deviceClassGroup.style.display = 'none';
+    }
+
+    // Show appropriate settings section
+    if (isSensor) {
+        sensorSimulatorGroup.style.display = 'block';
+        actuatorAutoChangeGroup.style.display = 'none';
+        cameraSettingsGroup.style.display = 'none';
+    } else if (isActuator) {
+        sensorSimulatorGroup.style.display = 'none';
+        actuatorAutoChangeGroup.style.display = 'block';
+        cameraSettingsGroup.style.display = 'none';
+    } else if (isCamera) {
+        sensorSimulatorGroup.style.display = 'none';
+        actuatorAutoChangeGroup.style.display = 'none';
+        cameraSettingsGroup.style.display = 'block';
+        updateCameraSourceOptions();  // Initialize camera source options
+    } else {
+        sensorSimulatorGroup.style.display = 'none';
+        actuatorAutoChangeGroup.style.display = 'none';
+        cameraSettingsGroup.style.display = 'none';
+    }
+}
+
+function toggleAutoChangeOptions() {
+    const enabled = document.getElementById('enableAutoChange').checked;
+    const options = document.getElementById('autoChangeOptions');
+    options.style.display = enabled ? 'block' : 'none';
+}
+
+</script>
+{% endblock %}
